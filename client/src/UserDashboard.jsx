@@ -26,6 +26,7 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
   const [otp, setOtp] = useState('');
   const [devOtp, setDevOtp] = useState('');
   const [deliveryNotice, setDeliveryNotice] = useState('');
+  const [deliveryRequestId, setDeliveryRequestId] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
@@ -37,10 +38,48 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
     return () => clearTimeout(t);
   }, [cooldown]);
 
+  useEffect(() => {
+    if (!deliveryRequestId) return;
+    let cancelled = false;
+    let timer;
+    let checks = 0;
+    const checkDelivery = async () => {
+      try {
+        const res = await send('/auth/otp/status', 'POST', { requestId: deliveryRequestId });
+        if (cancelled) return;
+        if (res.deliveryStatus === 'sent') {
+          setDeliveryNotice('A one-time code was sent to this email address.');
+          setDeliveryRequestId('');
+          return;
+        }
+        if (res.deliveryStatus === 'failed') {
+          setDeliveryNotice('Email delivery failed. Check the address or try resending in 30 seconds.');
+          setDeliveryRequestId('');
+          return;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+      checks += 1;
+      if (checks >= 20) {
+        setDeliveryNotice('Email delivery is taking longer than usual. Check spam or try resending in 30 seconds.');
+        setDeliveryRequestId('');
+        return;
+      }
+      timer = setTimeout(checkDelivery, 1000);
+    };
+    timer = setTimeout(checkDelivery, 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [deliveryRequestId]);
+
   async function requestCode(e) {
     e?.preventDefault();
     setBusy(true);
     setError('');
+    setDeliveryRequestId('');
     try {
       const res = await send('/auth/otp/request', 'POST', {
         email,
@@ -54,12 +93,15 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
       setStep('otp');
       if (!res.smtpConfigured) {
         setDeliveryNotice('Local preview code generated.');
+        setDeliveryRequestId('');
         notify('OTP generated (preview mode).');
       } else if (res.deliveryStatus === 'sent') {
         setDeliveryNotice('A one-time code was sent to this email address.');
+        setDeliveryRequestId('');
         notify('OTP sent to your email address.');
       } else {
-        setDeliveryNotice('We could not confirm email delivery. Check spam, then try resending in 30 seconds.');
+        setDeliveryNotice('Sending a one-time code to this email address…');
+        setDeliveryRequestId(res.outboxId || '');
       }
     } catch (err) {
       setError(err.message);
@@ -136,7 +178,7 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
         </form>
       ) : (
         <form className="form-stack" onSubmit={verifyCode}>
-          <div className={deliveryNotice.startsWith('We could not') ? 'error-banner' : 'success-banner'} style={{ margin: 0 }}>
+          <div className={deliveryNotice.startsWith('Email delivery') || deliveryNotice.startsWith('We could not') ? 'error-banner' : deliveryNotice.startsWith('Sending') ? 'notice' : 'success-banner'} style={{ margin: 0 }}>
             {deliveryNotice} <strong>{email}</strong>
             {expiresAt && <div style={{ fontSize: 11.5, marginTop: 2 }}>Expires at {new Date(expiresAt).toLocaleTimeString('en-IN')}</div>}
           </div>
@@ -167,7 +209,7 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
             {busy ? 'Verifying…' : mode === 'register' ? 'Verify Email & Create Account' : 'Verify & Sign In'}
           </button>
           <div className="split" style={{ fontSize: 12 }}>
-            <button type="button" className="text-link" onClick={() => { setStep('email'); setError(''); setDevOtp(''); }}>Change email</button>
+            <button type="button" className="text-link" onClick={() => { setStep('email'); setError(''); setDevOtp(''); setDeliveryRequestId(''); }}>Change email</button>
             <button type="button" className="text-link" disabled={cooldown > 0 || busy} onClick={requestCode}>
               {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
             </button>

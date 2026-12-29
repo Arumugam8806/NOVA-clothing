@@ -148,12 +148,8 @@ app.post('/api/cart/validate', (req, res) => {
 // ===== Customer Passwordless Email OTP Auth =====
 app.post('/api/auth/otp/request', rateLimit('otp-req', 20, 60_000), async (req, res) => {
   const result = await change(s => requestOtp(s, req.body?.email, Date.now(), req.body?.profile || null));
-  // Wait for the immediate delivery attempt so the client can report delivery honestly.
-  try {
-    await flushMail();
-  } catch (e) {
-    console.error('OTP mail error:', e.message);
-  }
+  // Start delivery without making the OTP request wait on the SMTP server.
+  flushMail().catch(e => console.error('OTP mail error:', e.message));
   const outboxEntry = read().outbox.find(row => row.id === result.outboxId);
   const payload = {
     email: result.email,
@@ -161,6 +157,7 @@ app.post('/api/auth/otp/request', rateLimit('otp-req', 20, 60_000), async (req, 
     otpMinutes: result.otpMinutes,
     resendCooldown: result.resendCooldown,
     smtpConfigured: isSmtpConfigured(),
+    outboxId: result.outboxId,
     deliveryStatus: outboxEntry?.status || 'pending'
   };
   // Only expose preview OTP when SMTP is not configured (local evaluation convenience)
@@ -168,6 +165,13 @@ app.post('/api/auth/otp/request', rateLimit('otp-req', 20, 60_000), async (req, 
     payload.devOtp = result.otpCode;
   }
   res.json(payload);
+});
+
+app.post('/api/auth/otp/status', rateLimit('otp-status', 60, 60_000), (req, res) => {
+  const requestId = String(req.body?.requestId || '');
+  const entry = read().outbox.find(row => row.id === requestId && row.type === 'otp');
+  if (!entry) throw new Problem('OTP delivery request not found. Please request a new code.', 404);
+  res.json({ deliveryStatus: entry.status });
 });
 
 app.post('/api/auth/otp/verify', rateLimit('otp-ver', 30, 60_000), async (req, res) => {
