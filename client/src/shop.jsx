@@ -392,15 +392,6 @@ function useCampaignMotion(root) {
           if (rest.length) gsap.fromTo(rest, transition.rest, { x: 0, y: 0, autoAlpha: 1, rotateZ: 0, scale: 1, scaleX: 1, duration: 1.05, stagger: .1, ease: 'power4.out', scrollTrigger: { trigger: section, start: 'top 72%', once: true } });
         });
       }
-      const maxScroll = () => Math.max(1, root.current.scrollHeight - window.innerHeight);
-      const points = () => sections.map(section => (section.offsetTop - root.current.offsetTop) / maxScroll());
-      ScrollTrigger.create({
-        trigger: root.current,
-        start: 'top top',
-        end: 'bottom bottom',
-        invalidateOnRefresh: true,
-        snap: reduceMotion ? false : { snapTo: value => { const stops = points(); return stops.reduce((best, point) => Math.abs(point - value) < Math.abs(best - value) ? point : best, stops[0] || 0); }, delay: .08, duration: { min: .22, max: .65 }, ease: 'power3.inOut', inertia: false }
-      });
     }, root);
     return () => ctx.revert();
   }, [root]);

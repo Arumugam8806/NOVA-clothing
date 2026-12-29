@@ -263,20 +263,6 @@ function ScrollTop() {
           const transition = transitions[index % transitions.length];
           gsap.fromTo(section, transition.from, { ...transition.to, duration: .9, ease: 'power4.out', scrollTrigger: { trigger: section, start: 'top 87%', once: true } });
         });
-        if (target.scrollHeight > window.innerHeight + 60 && sections.length > 1) {
-          const points = () => {
-            const top = target.getBoundingClientRect().top + window.scrollY;
-            const travel = Math.max(1, target.scrollHeight - window.innerHeight);
-            return [0, ...sections.map(section => Math.max(0, Math.min(1, (section.getBoundingClientRect().top + window.scrollY - top) / travel))), 1];
-          };
-          ScrollTrigger.create({
-            trigger: target,
-            start: 'top top',
-            end: 'bottom bottom',
-            invalidateOnRefresh: true,
-            snap: { snapTo: progress => { const stops = points(); return stops.reduce((best, point) => Math.abs(point - progress) < Math.abs(best - progress) ? point : best, stops[0]); }, delay: .08, duration: { min: .2, max: .58 }, ease: 'power3.inOut', inertia: false }
-          });
-        }
       }
     }, target);
     return () => ctx.revert();
