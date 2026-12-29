@@ -53,7 +53,12 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
           return;
         }
         if (res.deliveryStatus === 'failed') {
-          setDeliveryNotice('Email delivery failed. Check the address or try resending in 30 seconds.');
+          setDeliveryNotice(res.deliveryError || 'Email delivery failed. Check the address or try resending in 30 seconds.');
+          setDeliveryRequestId('');
+          return;
+        }
+        if (res.deliveryStatus === 'preview') {
+          setDeliveryNotice('Email delivery is not enabled on this server. Contact the store team to configure email delivery.');
           setDeliveryRequestId('');
           return;
         }

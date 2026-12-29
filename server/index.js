@@ -171,7 +171,12 @@ app.post('/api/auth/otp/status', rateLimit('otp-status', 60, 60_000), (req, res)
   const requestId = String(req.body?.requestId || '');
   const entry = read().outbox.find(row => row.id === requestId && row.type === 'otp');
   if (!entry) throw new Problem('OTP delivery request not found. Please request a new code.', 404);
-  res.json({ deliveryStatus: entry.status });
+  res.json({
+    deliveryStatus: entry.status,
+    ...(entry.status === 'failed' ? {
+      deliveryError: 'The email server rejected the message. Check the email address or contact the store team.'
+    } : {})
+  });
 });
 
 app.post('/api/auth/otp/verify', rateLimit('otp-ver', 30, 60_000), async (req, res) => {
