@@ -7,6 +7,10 @@ export function isSmtpConfigured() {
   return Boolean(process.env.SMTP_HOST && (!process.env.SMTP_USER || process.env.SMTP_PASS));
 }
 
+export function isEmailConfigured() {
+  return Boolean((process.env.RESEND_API_KEY && process.env.RESEND_FROM) || isSmtpConfigured());
+}
+
 function getTransport() {
   if (!isSmtpConfigured()) return null;
   if (!transport) {
@@ -69,9 +73,10 @@ export async function flushMail() {
   const pending = snapshot.outbox.filter(m => !m.sentAt && m.status !== 'preview' && m.attempts < 8);
   if (!pending.length) return;
 
-  const mailer = getTransport();
+  const useResend = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM);
+  const mailer = useResend ? null : getTransport();
   for (const m of pending) {
-    if (!mailer) {
+    if (!mailer && !useResend) {
       await change(s => {
         const row = s.outbox.find(x => x.id === m.id);
         if (!row) return;
@@ -96,7 +101,29 @@ export async function flushMail() {
     }
 
     try {
-      await mailer.sendMail(msg);
+      if (useResend) {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM,
+            to: msg.to.split(',').map(address => address.trim()).filter(Boolean),
+            subject: msg.subject,
+            text: msg.text,
+            html: msg.html
+          }),
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) {
+          const detail = await response.text().catch(() => '');
+          throw new Error(`Email API rejected the message (${response.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`);
+        }
+      } else {
+        await mailer.sendMail(msg);
+      }
       await change(s => {
         const row = s.outbox.find(x => x.id === m.id);
         if (!row) return;

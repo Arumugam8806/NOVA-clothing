@@ -31,7 +31,7 @@ import {
   setCookie,
   clearCookie
 } from './security.js';
-import { flushMail, isSmtpConfigured } from './mail.js';
+import { flushMail, isEmailConfigured } from './mail.js';
 import { streamInvoice } from './invoice.js';
 import { allowedProductType } from './catalog.js';
 
@@ -118,7 +118,7 @@ app.get('/api/health', (req, res) => {
     ok: true,
     products: s.products.length,
     activeProducts: s.products.filter(p => p.active).length,
-    smtpConfigured: isSmtpConfigured(),
+    smtpConfigured: isEmailConfigured(),
     storage: process.env.MONGO_URI ? 'mongodb' : 'local-json'
   });
 });
@@ -156,12 +156,12 @@ app.post('/api/auth/otp/request', rateLimit('otp-req', 20, 60_000), async (req, 
     expiresAt: result.expiresAt,
     otpMinutes: result.otpMinutes,
     resendCooldown: result.resendCooldown,
-    smtpConfigured: isSmtpConfigured(),
+    smtpConfigured: isEmailConfigured(),
     outboxId: result.outboxId,
     deliveryStatus: outboxEntry?.status || 'pending'
   };
   // Only expose preview OTP when SMTP is not configured (local evaluation convenience)
-  if (!isSmtpConfigured() && process.env.ALLOW_DEV_OTP_PREVIEW !== 'false') {
+  if (!isEmailConfigured() && process.env.ALLOW_DEV_OTP_PREVIEW !== 'false') {
     payload.devOtp = result.otpCode;
   }
   res.json(payload);
@@ -430,7 +430,7 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
     settings: s.settings,
     report: salesReport(s.orders),
     outbox: s.outbox.slice(0, 100).map(sanitizeOutboxRow),
-    smtpConfigured: isSmtpConfigured(),
+    smtpConfigured: isEmailConfigured(),
     storage: process.env.MONGO_URI ? 'mongodb' : 'local-json'
   });
 });
