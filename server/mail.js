@@ -27,7 +27,8 @@ function buildEmailContent(entry, state) {
     return {
       from,
       to: entry.to,
-      subject: `Your NOVA Clothings Login OTP: ${otp}`,
+      // Keep the code out of the subject, where it can be exposed in push previews and logs.
+      subject: 'Your NOVA Clothings login verification code',
       text: `Your one-time verification code is ${otp}. It expires in ${entry.otpMinutes || 5} minutes. If you did not request this, please ignore this email.`,
       html: `<div style="font-family:Arial,sans-serif;max-width:480px;padding:24px;background:#fbf5e6;border:1px solid #d8ceb5;color:#2c3514">
         <h2 style="margin:0 0 8px">NOVA CLOTHINGS</h2>
@@ -68,9 +69,6 @@ export async function flushMail() {
   const mailer = getTransport();
   for (const m of pending) {
     if (!mailer) {
-      if (m.type === 'otp' && m._transientOtp) {
-        console.log(`[NOVA DEV OTP] Email: ${m.to} | OTP: ${m._transientOtp} (valid ${m.otpMinutes || 5}m)`);
-      }
       await change(s => {
         const row = s.outbox.find(x => x.id === m.id);
         if (!row) return;

@@ -63,7 +63,10 @@ test('end-to-end API enforces auth separation, OTP, live stock, invoices, and au
     assert.equal((await call('/orders', 'POST', {})).status, 401, 'Order placement must follow the OTP login branch in the shopping workflow.');
 
     // 3. Independent User OTP login
-    const otpReq = await call('/auth/otp/request', 'POST', { email: 'customer@example.com' });
+    const otpReq = await call('/auth/otp/request', 'POST', {
+      email: 'customer@example.com',
+      profile: { name: 'Customer', age: 30, gender: 'Prefer not to say' }
+    });
     assert.equal(otpReq.status, 200);
     assert.match(otpReq.data.devOtp, /^\d{6}$/);
 

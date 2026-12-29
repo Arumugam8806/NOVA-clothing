@@ -147,15 +147,21 @@ app.post('/api/cart/validate', (req, res) => {
 
 // ===== Customer Passwordless Email OTP Auth =====
 app.post('/api/auth/otp/request', rateLimit('otp-req', 20, 60_000), async (req, res) => {
-  const result = await change(s => requestOtp(s, req.body?.email));
-  // Flush email immediately (never fail OTP creation if SMTP hiccups)
-  flushMail().catch(e => console.error('OTP mail error:', e.message));
+  const result = await change(s => requestOtp(s, req.body?.email, Date.now(), req.body?.profile || null));
+  // Wait for the immediate delivery attempt so the client can report delivery honestly.
+  try {
+    await flushMail();
+  } catch (e) {
+    console.error('OTP mail error:', e.message);
+  }
+  const outboxEntry = read().outbox.find(row => row.id === result.outboxId);
   const payload = {
     email: result.email,
     expiresAt: result.expiresAt,
     otpMinutes: result.otpMinutes,
     resendCooldown: result.resendCooldown,
-    smtpConfigured: isSmtpConfigured()
+    smtpConfigured: isSmtpConfigured(),
+    deliveryStatus: outboxEntry?.status || 'pending'
   };
   // Only expose preview OTP when SMTP is not configured (local evaluation convenience)
   if (!isSmtpConfigured() && process.env.ALLOW_DEV_OTP_PREVIEW !== 'false') {
@@ -333,6 +339,17 @@ app.put('/api/user/profile', requireUser, async (req, res) => {
     const u = s.users.find(x => x.id === req.user.id);
     if (!u) throw new Problem('Account not found.', 404);
     if (typeof b.name === 'string') u.name = b.name.trim();
+    if (b.age !== undefined) {
+      const age = Number(b.age);
+      if (!Number.isInteger(age) || age < 1 || age > 120) throw new Problem('Enter a valid age between 1 and 120.', 400);
+      u.age = age;
+    }
+    if (b.gender !== undefined) {
+      if (!['Woman', 'Man', 'Non-binary', 'Other', 'Prefer not to say'].includes(b.gender)) {
+        throw new Problem('Select an option for gender.', 400);
+      }
+      u.gender = b.gender;
+    }
     if (typeof b.mobile === 'string') u.mobile = b.mobile.trim();
     if (b.shipping !== undefined) u.shipping = b.shipping;
     if (b.billing !== undefined) u.billing = b.billing;
@@ -589,6 +606,13 @@ async function tick() {
     if (s.sessions.some(ses => Date.parse(ses.expiresAt) <= Date.now())) {
       await change(st => {
         st.sessions = st.sessions.filter(ses => Date.parse(ses.expiresAt) > Date.now());
+      });
+    }
+    if (s.otps.some(otp => otp.pendingProfile && (!otp.expiresAt || Date.parse(otp.expiresAt) <= Date.now()))) {
+      await change(st => {
+        for (const otp of st.otps) {
+          if (otp.pendingProfile && (!otp.expiresAt || Date.parse(otp.expiresAt) <= Date.now())) delete otp.pendingProfile;
+        }
       });
     }
     await flushMail();

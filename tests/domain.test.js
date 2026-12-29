@@ -128,7 +128,7 @@ test('approval fails when stock was removed by admin', () => {
 test('email OTP verifies once, enforces max attempts lockout, and expires automatically', () => {
   const s = fixture();
   const t0 = Date.now();
-  const req = requestOtp(s, 'buyer@example.com', t0);
+  const req = requestOtp(s, 'buyer@example.com', t0, { name: 'Buyer', age: 30, gender: 'Prefer not to say' });
   assert.match(req.otpCode, /^\d{6}$/);
 
   // 3 invalid attempts -> 10 minute lockout
@@ -137,10 +137,10 @@ test('email OTP verifies once, enforces max attempts lockout, and expires automa
   assert.throws(() => verifyOtp(s, 'buyer@example.com', '000000', t0 + 3000), /locked/i);
 
   // Blocked while locked
-  assert.throws(() => requestOtp(s, 'buyer@example.com', t0 + 60_000), /locked/i);
+  assert.throws(() => requestOtp(s, 'buyer@example.com', t0 + 60_000, { name: 'Buyer', age: 30, gender: 'Prefer not to say' }), /locked/i);
 
   // Automatically unlocked after 10 minutes
-  const req2 = requestOtp(s, 'buyer@example.com', t0 + 11 * 60_000);
+  const req2 = requestOtp(s, 'buyer@example.com', t0 + 11 * 60_000, { name: 'Buyer', age: 30, gender: 'Prefer not to say' });
   const ok = verifyOtp(s, 'buyer@example.com', req2.otpCode, t0 + 11 * 60_000 + 1000);
   assert.ok(ok.token);
   assert.equal(ok.user.email, 'buyer@example.com');
@@ -151,7 +151,7 @@ test('email OTP verifies once, enforces max attempts lockout, and expires automa
 
 test('independent user and admin sessions cannot cross roles', () => {
   const s = fixture();
-  const req = requestOtp(s, 'buyer@example.com');
+  const req = requestOtp(s, 'buyer@example.com', Date.now(), { name: 'Buyer', age: 30, gender: 'Prefer not to say' });
   const userAuth = verifyOtp(s, 'buyer@example.com', req.otpCode);
   const adminAuth = loginAdmin(s, 'admin@nova.example', 'NovaAdmin@2026');
 

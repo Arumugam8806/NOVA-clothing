@@ -403,13 +403,31 @@ const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
 const OTP_WINDOW_MS = 15 * 60 * 1000;
 const OTP_MAX_REQUESTS_PER_WINDOW = 6;
 
-export function requestOtp(state, rawEmail, now = Date.now()) {
+export function requestOtp(state, rawEmail, now = Date.now(), registrationProfile = null) {
   const email = normalizeEmail(rawEmail);
   if (!EMAIL_REGEX.test(email)) throw new Problem('Enter a valid email address.', 400);
 
   const existingUser = state.users.find(u => normalizeEmail(u.email) === email);
+  let pendingProfile = null;
   if (existingUser && !existingUser.active) {
     throw new Problem('This account has been deactivated. Please contact support.', 403);
+  }
+  if (registrationProfile && existingUser) {
+    throw new Problem('An account already exists for this email. Please sign in instead.', 409);
+  }
+  if (!existingUser && registrationProfile) {
+    const name = String(registrationProfile.name || '').trim();
+    const age = Number(registrationProfile.age);
+    const gender = String(registrationProfile.gender || '').trim();
+    if (name.length < 2 || name.length > 100) throw new Problem('Enter your name (2–100 characters).', 400);
+    if (!Number.isInteger(age) || age < 1 || age > 120) throw new Problem('Enter a valid age between 1 and 120.', 400);
+    if (!['Woman', 'Man', 'Non-binary', 'Other', 'Prefer not to say'].includes(gender)) {
+      throw new Problem('Select an option for gender.', 400);
+    }
+    pendingProfile = { name, age, gender };
+  }
+  if (!existingUser && !registrationProfile) {
+    throw new Problem('No account found for this email. Create an account first.', 404);
   }
 
   let rec = state.otps.find(r => r.email === email);
@@ -446,14 +464,16 @@ export function requestOtp(state, rawEmail, now = Date.now()) {
   rec.usedAt = null;
   rec.lastSentAt = nowIso;
   rec.requests = [...recentRequests, nowIso];
+  rec.pendingProfile = pendingProfile;
 
-  notifyOtp(state, email, otpCode, otpMinutes);
+  const outboxEntry = notifyOtp(state, email, otpCode, otpMinutes);
 
   return {
     email,
     expiresAt,
     otpMinutes,
     resendCooldown: OTP_RESEND_COOLDOWN_MS / 1000,
+    outboxId: outboxEntry.id,
     otpCode
   };
 }
@@ -484,6 +504,10 @@ export function verifyOtp(state, rawEmail, rawCode, now = Date.now()) {
   }
   if (!rec.expiresAt || Date.parse(rec.expiresAt) <= now) {
     throw new Problem('This OTP has expired. Please request a new OTP.', 400);
+  }
+  const registeredUser = state.users.find(u => normalizeEmail(u.email) === email);
+  if (!registeredUser && !rec.pendingProfile) {
+    throw new Problem('No account found for this email. Create an account first.', 404);
   }
 
   const candidateHash = hashSecret(`${email}:${code}`);
@@ -519,7 +543,9 @@ export function verifyOtp(state, rawEmail, rawCode, now = Date.now()) {
     user = {
       id: 'USR-' + randomUUID().slice(0, 8).toUpperCase(),
       email,
-      name: '',
+      name: rec.pendingProfile.name,
+      age: rec.pendingProfile.age,
+      gender: rec.pendingProfile.gender,
       mobile: '',
       shipping: null,
       billing: null,
@@ -529,6 +555,7 @@ export function verifyOtp(state, rawEmail, rawCode, now = Date.now()) {
     };
     state.users.push(user);
   }
+  delete rec.pendingProfile;
   user.lastLoginAt = new Date(now).toISOString();
 
   const token = generateToken();
@@ -550,6 +577,8 @@ export function sanitizeUser(u) {
   return {
     id: u.id,
     name: u.name || '',
+    age: u.age ?? null,
+    gender: u.gender || '',
     email: u.email,
     mobile: u.mobile || '',
     shipping: u.shipping || null,

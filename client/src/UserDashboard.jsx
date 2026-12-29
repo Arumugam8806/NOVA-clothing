@@ -19,10 +19,13 @@ import { AddressFields, WishlistView } from './shop';
 
 export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwordless one-time login code.', onSuccess }) {
   const { setUser, notify, syncUserData } = useShop();
+  const [mode, setMode] = useState('signin');
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
+  const [profile, setProfile] = useState({ name: '', age: '', gender: '' });
   const [otp, setOtp] = useState('');
   const [devOtp, setDevOtp] = useState('');
+  const [deliveryNotice, setDeliveryNotice] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
@@ -39,14 +42,25 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
     setBusy(true);
     setError('');
     try {
-      const res = await send('/auth/otp/request', 'POST', { email });
+      const res = await send('/auth/otp/request', 'POST', {
+        email,
+        ...(mode === 'register' ? { profile: { ...profile, age: Number(profile.age) } } : {})
+      });
       setEmail(res.email);
       setExpiresAt(res.expiresAt);
       setCooldown(res.resendCooldown || 30);
       setDevOtp(res.devOtp || '');
       setOtp('');
       setStep('otp');
-      notify(res.smtpConfigured ? 'OTP sent to your email address.' : 'OTP generated (preview mode).');
+      if (!res.smtpConfigured) {
+        setDeliveryNotice('Local preview code generated.');
+        notify('OTP generated (preview mode).');
+      } else if (res.deliveryStatus === 'sent') {
+        setDeliveryNotice('A one-time code was sent to this email address.');
+        notify('OTP sent to your email address.');
+      } else {
+        setDeliveryNotice('We could not confirm email delivery. Check spam, then try resending in 30 seconds.');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -78,7 +92,7 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
         <ShieldCheck size={24} color="#566517" />
         <div>
           <span className="eyebrow">Passwordless Login</span>
-          <h2 style={{ fontSize: 24 }}>Email OTP Sign In</h2>
+          <h2 style={{ fontSize: 24 }}>{mode === 'register' ? 'Create Your Account' : 'Email OTP Sign In'}</h2>
         </div>
       </div>
       <p className="muted" style={{ fontSize: 13 }}>{subtitle}</p>
@@ -87,18 +101,43 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
 
       {step === 'email' ? (
         <form className="form-stack" onSubmit={requestCode}>
+          {mode === 'register' && <div className="form-grid">
+            <label>Full name
+              <input required minLength={2} maxLength={100} autoComplete="name" value={profile.name} onChange={e => setProfile(p => ({ ...p, name: e.target.value }))} />
+            </label>
+            <label>Age
+              <input required type="number" min="1" max="120" inputMode="numeric" value={profile.age} onChange={e => setProfile(p => ({ ...p, age: e.target.value }))} />
+            </label>
+            <label>Gender
+              <select required value={profile.gender} onChange={e => setProfile(p => ({ ...p, gender: e.target.value }))}>
+                <option value="">Choose an option</option>
+                <option>Woman</option>
+                <option>Man</option>
+                <option>Non-binary</option>
+                <option>Other</option>
+                <option>Prefer not to say</option>
+              </select>
+            </label>
+          </div>}
           <label>
             Email address
-            <input type="email" required autoFocus placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
+            <input type="email" required autoFocus autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
           </label>
           <button type="submit" className="primary" disabled={busy}>
-            <Mail size={16} /> {busy ? 'Sending OTP…' : 'Send OTP Code'}
+            <Mail size={16} /> {busy ? 'Sending OTP…' : mode === 'register' ? 'Create Account & Send OTP' : 'Send OTP Code'}
           </button>
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            {mode === 'register' ? 'We’ll save your profile after you verify your email.' : 'New to NOVA?'}
+            {' '}
+            <button type="button" className="text-link" onClick={() => { setMode(mode === 'register' ? 'signin' : 'register'); setError(''); }}>
+              {mode === 'register' ? 'Sign in instead' : 'Create an account'}
+            </button>
+          </p>
         </form>
       ) : (
         <form className="form-stack" onSubmit={verifyCode}>
-          <div className="success-banner" style={{ margin: 0 }}>
-            OTP sent to <strong>{email}</strong>
+          <div className={deliveryNotice.startsWith('We could not') ? 'error-banner' : 'success-banner'} style={{ margin: 0 }}>
+            {deliveryNotice} <strong>{email}</strong>
             {expiresAt && <div style={{ fontSize: 11.5, marginTop: 2 }}>Expires at {new Date(expiresAt).toLocaleTimeString('en-IN')}</div>}
           </div>
           {devOtp && (
@@ -125,7 +164,7 @@ export function OtpLoginForm({ subtitle = 'Enter your email to receive a passwor
             />
           </label>
           <button type="submit" className="primary" disabled={busy || otp.length !== 6}>
-            {busy ? 'Verifying…' : 'Verify & Sign In'}
+            {busy ? 'Verifying…' : mode === 'register' ? 'Verify Email & Create Account' : 'Verify & Sign In'}
           </button>
           <div className="split" style={{ fontSize: 12 }}>
             <button type="button" className="text-link" onClick={() => { setStep('email'); setError(''); setDevOtp(''); }}>Change email</button>
@@ -408,6 +447,8 @@ function UserProfilePage() {
     api('/user/profile').then(u => {
       setDraft({
         name: u.name || '',
+        age: u.age ?? '',
+        gender: u.gender || '',
         mobile: u.mobile || '',
         shipping: u.shipping || { line: '', city: '', state: '', country: 'India', pin: '' },
         billing: u.billing || { line: '', city: '', state: '', country: 'India', pin: '' },
@@ -423,6 +464,7 @@ function UserProfilePage() {
     try {
       const updated = await send('/user/profile', 'PUT', {
         ...draft,
+        age: draft.age === '' ? undefined : Number(draft.age),
         gst: draft.gst?.gstin ? draft.gst : null
       });
       setUser(updated);
@@ -440,6 +482,17 @@ function UserProfilePage() {
       {error && <div className="error-banner">{error}</div>}
       <div className="form-grid">
         <label>Full name<input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} /></label>
+        <label>Age<input type="number" min="1" max="120" value={draft.age} onChange={e => setDraft(d => ({ ...d, age: e.target.value }))} /></label>
+        <label>Gender
+          <select value={draft.gender} onChange={e => setDraft(d => ({ ...d, gender: e.target.value }))}>
+            <option value="">Choose an option</option>
+            <option>Woman</option>
+            <option>Man</option>
+            <option>Non-binary</option>
+            <option>Other</option>
+            <option>Prefer not to say</option>
+          </select>
+        </label>
         <label>Mobile number<input value={draft.mobile} onChange={e => setDraft(d => ({ ...d, mobile: e.target.value }))} /></label>
         <label style={{ gridColumn: '1 / -1' }}>Registered email (read-only)<input disabled value={user?.email || ''} /></label>
       </div>
